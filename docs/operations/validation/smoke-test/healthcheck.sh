@@ -85,6 +85,23 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Reject malformed values before probing. A non-integer --max-latency makes
+# the latency comparison error out inside its `if`, which skips the check and
+# lets a slow endpoint pass; an unknown --api mode probes /v1/completions with
+# no fallback.
+if [[ ! "$MAX_LATENCY" =~ ^[0-9]+$ ]]; then
+  echo "Error: --max-latency must be a whole number of milliseconds, got '${MAX_LATENCY}'." >&2
+  exit 1
+fi
+if [[ ! "$TIMEOUT" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+  echo "Error: --timeout must be a number of seconds, got '${TIMEOUT}'." >&2
+  exit 1
+fi
+case "$API_MODE" in
+  auto|completions|chat) ;;
+  *) echo "Error: --api must be auto, completions or chat, got '${API_MODE}'." >&2; exit 1 ;;
+esac
+
 # Strip trailing slash
 ENDPOINT="${ENDPOINT%/}"
 

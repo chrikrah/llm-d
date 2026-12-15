@@ -4,6 +4,8 @@ import pathlib
 import subprocess
 import threading
 
+import pytest
+
 
 SCRIPT = pathlib.Path(__file__).parents[1] / "healthcheck.sh"
 
@@ -184,3 +186,43 @@ def test_unknown_option_exits_nonzero():
 
     assert result.returncode != 0, result.stdout + result.stderr
     assert "Unknown option: --bogus-flag" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "message"),
+    [
+        ("--max-latency", "100ms", "--max-latency must be a whole number of milliseconds"),
+        ("--timeout", "2s", "--timeout must be a number of seconds"),
+        ("--api", "chats", "--api must be auto, completions or chat"),
+    ],
+)
+def test_malformed_option_value_exits_before_probing(flag, value, message):
+    CompletionsFallbackHandler.requests = []
+    server = http.server.ThreadingHTTPServer(
+        ("127.0.0.1", 0), CompletionsFallbackHandler
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = subprocess.run(
+            [
+                str(SCRIPT),
+                "--endpoint",
+                f"http://127.0.0.1:{server.server_port}",
+                "--model",
+                "test-model",
+                flag,
+                value,
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert message in result.stderr
+    assert CompletionsFallbackHandler.requests == []
